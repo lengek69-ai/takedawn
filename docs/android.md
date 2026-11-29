@@ -311,14 +311,16 @@ Which driver a start uses (`GpuDriver.java`; the choice is in logcat as
 The player's choice ("Takedawn: graphics driver", a second entry in
 the launcher; `DriverActivity`, `GpuDriver`). Before the order above comes
 what was chosen there: "Automatic" (the order above), "Mesa Turnip, in the
-app", "This device's driver", or a driver package picked with the system's
-file picker: the `.zip` with `meta.json` that the emulators' driver pages
-distribute, or a bare `.so`. A package is checked before it replaces the
-present one (it is a zip with a `meta.json` whose `libraryName` is in it, or
-an ELF file; the library is a 64-bit ARM shared object of 0.5 to 400 MB) and
-is kept, with its name, version, file name and sha256, in the app's internal
-storage (`driver-custom/`), where an update of the app leaves it; "Remove the
-driver package" deletes it. The page shows what the last start ran on (the
+app" on Adreno, "This device's driver", or a custom driver package picked
+with the system's file picker. Adreno packages are Turnip builds; Mali
+packages must be PanVK builds for the Android `mali_kbase` kernel interface
+(for example, an `.adpkg.zip` containing `libvulkan_panfrost.so` and
+`meta.json`). A package is checked before it replaces the present one (the
+zip's `meta.json` must name its library with `libraryName`, or a bare ELF
+file may be selected; the library must be a 64-bit ARM shared object of
+0.5 to 400 MB) and is kept, with its name, version, file name and sha256, in
+the app's internal storage (`driver-custom/`), where an update of the app
+leaves it; "Remove the driver package" deletes it. The page shows what the last start ran on (the
 device name, its Vulkan version, Mesa's version for a Turnip), and the
 overlay's Graphics page shows the same for the running game. From adb:
 `am start -n io.github.xenophobentx.takedawn/.DriverActivity --es import
@@ -326,20 +328,24 @@ overlay's Graphics page shows the same for the running game. From adb:
 in a debuggable build only (the page is exported, so any app could send
 these; a release build ignores them and says so in the log).
 
-Turnip drives Adreno GPUs only. On any other GPU (Mali, Xclipse) the bundled
-driver, a package and the driver folder are never loaded, the driver page
-offers neither, and Automatic is the device's own driver.
+Turnip drives Adreno GPUs only. The bundled Turnip is never offered or loaded
+on Mali. The driver page now permits a Mali device to import and select a
+PanVK package through the same per-app loader; this is experimental. It
+requires a PanVK build for the device's Mali GPU family and the vendor
+`mali_kbase` kernel interface (commonly `/dev/mali0`). This path has not
+been tested on the MediaTek Dimensity 6300 / Mali-G57 MC2. Other unsupported
+GPU families remain on the system driver.
 
 A driver other than the one in the app is on trial at each start it has not
 passed: the activity leaves a note that the game removes after 120 frames
-presented through Vulkan. A package the loader cannot open is replaced by
-the bundled driver in the same start, with a message on the screen. A driver
-that opens and then crashes, or lacks what the backend needs (the game then
-falls to its CPU rasteriser), leaves the note in place: the next start goes
-back to Automatic (the bundled driver on an Adreno; the bundled driver itself
-when a file in the driver folder would come first under Automatic), says so
-(a short toast, the whole note on the driver page), and the choice stays
-there until the player chooses again. A driver the player picked that passes
+presented through Vulkan. On Adreno, a package the loader cannot open is
+replaced by the bundled driver in the same start, with a message on the
+screen. On Mali, a selected PanVK package that fails to start is treated as a
+failed trial and the next start returns to the system driver. A driver that
+opens and then crashes, or lacks what the backend needs (the game then falls
+to its CPU rasteriser), leaves the note in place: the next start goes back
+to the appropriate fallback, says so (a short toast, the whole note on the
+driver page), and the choice stays there until the player chooses again. A driver the player picked that passes
 its trial and loses the device later (VK_ERROR_DEVICE_LOST) is dropped the
 same way: the box after the lost device says the next start is on Automatic
 (BO-163). So a bad driver costs one start, never a loop; a game ended by the
