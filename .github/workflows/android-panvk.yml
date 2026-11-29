@@ -52,8 +52,8 @@ jobs:
       - name: Checkout private XBE
         uses: actions/checkout@v4
         with:
-          repository: ${{ inputs.xbe_repository }}
-          ref: ${{ inputs.xbe_ref }}
+          repository: ${{ inputs.xbe_repository || 'lengek69-ai/takedawn-xbe' }}
+          ref: ${{ inputs.xbe_ref || 'main' }}
           token: ${{ secrets.XBE_REPO_TOKEN }}
           path: xbe-private
           persist-credentials: false
