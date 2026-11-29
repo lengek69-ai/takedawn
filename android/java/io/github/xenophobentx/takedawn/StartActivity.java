@@ -48,8 +48,12 @@ public class StartActivity extends Activity {
                     + ". The game needs Vulkan 1.3.\n\n"
                     + (GpuDriver.isAdreno()
                         ? "Open \"Takedawn: graphics driver\" from the launcher to load a"
-                          + " Turnip driver file (.zip).\n\n"
-                        : "There is no other driver for this GPU.\n\n")
+                          + " Turnip driver package (.zip).\n\n"
+                        : GpuDriver.isMali()
+                            ? "Open \"Takedawn: graphics driver\" from the launcher to load a"
+                              + " Mali PanVK package (.adpkg.zip). This is experimental and"
+                              + " has not been tested on this device.\n\n"
+                            : "There is no supported custom driver package for this GPU.\n\n")
                     + "Tap or press A to start anyway. The game then runs on the processor"
                     + " at a few frames per second.");
             return;
