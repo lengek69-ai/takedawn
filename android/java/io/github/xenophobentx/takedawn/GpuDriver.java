@@ -22,9 +22,10 @@ import java.util.zip.ZipInputStream;
  * Which Vulkan driver the game opens (docs/android.md, "The GPU driver").
  *
  * The game needs Vulkan 1.3. Where the device's own driver has it, that one
- * is used. Where it has not and the GPU is an Adreno (the Retroid Pocket 5's
- * stock driver stops at 1.1), the game loads Mesa's Turnip driver into its
- * own process through libadrenotools: no root, nothing outside the app.
+ * is used. Where it has not and the GPU is an Adreno, the game can load Mesa's
+ * Turnip driver. On Mali, it can load a user-selected PanVK package
+ * experimentally. Both are opened through libadrenotools: no root, nothing
+ * outside the app.
  *
  *   1. A driver the user put into <files>/driver/: a .so, or a driver package
  *      as the Android emulators use (a .zip with meta.json naming the
@@ -53,9 +54,9 @@ import java.util.zip.ZipInputStream;
  * gets past its first frames and loses the device later does the same
  * (GameActivity.graphicsDriverLost). No loop.
  *
- * Turnip drives Adreno GPUs only: on any other GPU (Mali, Xclipse) the
- * bundled driver, a package and the driver folder are never loaded, and
- * Automatic is the device's own driver.
+ * Turnip drives Adreno GPUs only. On Mali, the bundled Turnip is never used,
+ * but a user-selected PanVK package may be loaded experimentally. Other
+ * unsupported GPUs stay on the device's own driver.
  */
 final class GpuDriver {
     static final String BUNDLED = "libvulkan_freedreno.so";
@@ -106,7 +107,7 @@ final class GpuDriver {
         if ("system".equals(ch)) {
             return "this device's driver (Vulkan " + versionString(sys) + ")";
         }
-        if ("auto".equals(ch) && userFile(c) != null && isAdreno()) {
+        if ("auto".equals(ch) && userFile(c) != null && supportsCustomDriver()) {
             return "the file in the driver folder (" + userFile(c).getName() + ")";
         }
         if (hasBundled(c) && isAdreno()) {
@@ -120,8 +121,17 @@ final class GpuDriver {
     static String nextChoice(Context c) {
         String ch = choice(c);
         boolean pkg = !customMeta(c).isEmpty();
-        if (!isAdreno()) {
-            return "auto";      // the device's own driver is the only one
+        if (!supportsCustomDriver()) {
+            return "auto";
+        }
+        if (isMali()) {
+            if ("auto".equals(ch)) {
+                return "system";
+            }
+            if ("system".equals(ch)) {
+                return pkg ? "custom" : "auto";
+            }
+            return "auto";
         }
         if ("auto".equals(ch) || "bundled".equals(ch)) {
             return "system";
@@ -138,6 +148,9 @@ final class GpuDriver {
      * bundled driver (on an Adreno) or the device's own.
      */
     static String fallback(Context c) {
+        if (isMali() && (!customMeta(c).isEmpty() || userFile(c) != null)) {
+            return "system";
+        }
         if (isAdreno() && userFile(c) != null) {
             return hasBundled(c) ? "bundled" : "system";
         }
@@ -384,6 +397,23 @@ final class GpuDriver {
         return new File("/dev/kgsl-3d0").exists();
     }
 
+    /**
+     * Arm's Android kernel interface (or vendor GLES/Vulkan driver): the GPU
+     * is a Mali. PanVK packages built for mali_kbase use this interface.
+     */
+    static boolean isMali() {
+        return new File("/dev/mali0").exists()
+                || new File("/dev/mali").exists()
+                || new File("/vendor/lib64/egl/libGLES_mali.so").exists()
+                || new File("/system/vendor/lib64/egl/libGLES_mali.so").exists()
+                || new File("/vendor/lib64/hw/vulkan.mali.so").exists();
+    }
+
+    /** GPUs for which this app's custom-driver loader is offered. */
+    static boolean supportsCustomDriver() {
+        return isAdreno() || isMali();
+    }
+
     static boolean hasBundled(Context c) {
         return new File(c.getApplicationInfo().nativeLibraryDir, BUNDLED).isFile();
     }
@@ -410,8 +440,10 @@ final class GpuDriver {
 
     /** True when the game has a Vulkan 1.3 driver to try. */
     static boolean usable(Context c) {
-        return systemVulkanVersion(c) >= VULKAN_1_3 || userFile(c) != null
-                || !customMeta(c).isEmpty() || (hasBundled(c) && isAdreno());
+        return systemVulkanVersion(c) >= VULKAN_1_3
+                || (supportsCustomDriver() && userFile(c) != null)
+                || (supportsCustomDriver() && !customMeta(c).isEmpty())
+                || (hasBundled(c) && isAdreno());
     }
 
     static GpuDriver choose(Context c, String override) {
@@ -440,7 +472,7 @@ final class GpuDriver {
                     + fallbackName(c, ch) + ".";
         }
         GpuDriver d = null;
-        if ("custom".equals(ch) && isAdreno()) {
+        if ("custom".equals(ch) && supportsCustomDriver()) {
             java.util.Map<String, String> m = customMeta(c);
             if (!m.isEmpty()) {
                 d = new GpuDriver(customDir(c).getAbsolutePath(), m.get("lib"),
@@ -450,7 +482,7 @@ final class GpuDriver {
         } else if ("system".equals(ch)) {
             d = new GpuDriver(null, null, sysWhat + ", as chosen");
             d.trial = hasBundled(c) && isAdreno();
-        } else if ("auto".equals(ch) && isAdreno()) {
+        } else if ("auto".equals(ch) && supportsCustomDriver()) {
             File user = userFile(c);
             if (user != null && !"bundled".equals(override)) {
                 try {
@@ -470,8 +502,8 @@ final class GpuDriver {
             // that is too old still gets Turnip from the override "bundled".
             // Never on a GPU that is not an Adreno (a choice of "bundled"
             // left from before is Automatic there).
-            boolean wantBundled = "bundled".equals(override)
-                    || (isAdreno() && !"system".equals(ch));
+            boolean wantBundled = isAdreno() && ("bundled".equals(override)
+                    || !"system".equals(ch));
             if (wantBundled && hasBundled(c)) {
                 d = new GpuDriver(c.getApplicationInfo().nativeLibraryDir, BUNDLED,
                         "the Mesa Turnip driver in the app (the device's own is Vulkan "
