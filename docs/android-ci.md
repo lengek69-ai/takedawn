@@ -39,7 +39,7 @@ recompilation.
 ## Build configuration
 
 - Toolkit: `xenophobentx/xboxrecomp`, branch `takedawn`.
-- Android NDK: `30.0.16248370`; SDK platform 37; build-tools 37.0.0; JDK 21.
+- Android NDK: `30.0.16248370`; SDK platform 34; build-tools 37.0.0; JDK 21.
 - The application is built with minimum Android API 33 and target API 34.
 - `BO3_ANDROID_TURNIP=0`: the Adreno-only Turnip driver is not embedded.
   Mali devices import a separate PanVK package through the app's Graphics
