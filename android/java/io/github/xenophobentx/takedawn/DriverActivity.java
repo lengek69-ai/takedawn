@@ -196,8 +196,16 @@ public class DriverActivity extends Activity {
         }
         String mesa = GpuDriver.prefs(this).getString("bundledMesa", null);
         boolean adreno = GpuDriver.isAdreno();
+        boolean mali = GpuDriver.isMali();
+        boolean customSupported = GpuDriver.supportsCustomDriver();
+        if (mali) {
+            text("Mali / PanVK support is experimental. Use a PanVK Android package built for"
+                    + " the Mali GPU and mali_kbase kernel interface on this device. The built-in"
+                    + " Turnip driver is Adreno-only.", 13, 0xFFB0B0B0);
+        }
         Button first = button("Automatic (recommended): " + GpuDriver.describe(this, "auto"),
-                "auto".equals(ch) || (!adreno && !"system".equals(ch)),
+                "auto".equals(ch) || (!customSupported && !"system".equals(ch))
+                        || (mali && "bundled".equals(ch)),
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { choose("auto"); }
                 });
@@ -214,7 +222,7 @@ public class DriverActivity extends Activity {
                 "system".equals(ch), new View.OnClickListener() {
                     @Override public void onClick(View v) { choose("system"); }
                 });
-        if (!custom.isEmpty() && adreno) {
+        if (!custom.isEmpty() && customSupported) {
             button("Driver file: " + custom.get("name")
                             + (custom.get("version").isEmpty() ? "" : ", " + custom.get("version")),
                     "custom".equals(ch), new View.OnClickListener() {
@@ -222,10 +230,13 @@ public class DriverActivity extends Activity {
                     });
         }
         text("", 6, Color.BLACK);
-        if (adreno) {
-            button("Load a driver file (.zip)\u2026", false, new View.OnClickListener() {
+        if (customSupported) {
+            String loadLabel = mali
+                    ? "Load a Mali PanVK package (.adpkg.zip)\u2026"
+                    : "Load a driver package (.zip)\u2026";
+            button(loadLabel, false, new View.OnClickListener() {
                 @Override public void onClick(View v) { pick(); }
-            }).setText("Load a driver file (.zip)\u2026");
+            }).setText(loadLabel);
         }
         if (!custom.isEmpty()) {
             button("Remove the driver file", false, new View.OnClickListener() {
