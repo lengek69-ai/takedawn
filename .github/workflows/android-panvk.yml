@@ -90,7 +90,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
 
       - name: Set up JDK
         uses: actions/setup-java@v4
@@ -105,7 +104,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          set +o pipefail
           yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
           sdkmanager \
             "platforms;android-37" \
             "build-tools;37.0.0" \
