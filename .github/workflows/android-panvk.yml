@@ -1,0 +1,172 @@
+name: Android ARM64 (Mali / PanVK)
+
+on:
+  workflow_dispatch:
+    inputs:
+      xbe_repository:
+        description: Private repository containing default.xbe at its root
+        required: true
+        default: lengek69-ai/takedawn-xbe
+        type: string
+      xbe_ref:
+        description: Branch or tag of the private XBE repository
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-panvk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Recompile NTSC-U and build Android APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      ANDROID_API: "33"
+      BO3_ANDROID_TURNIP: "0"
+      BO3_ANDROID_DEPS: ${{ runner.temp }}/bo3-android-deps
+      JOBS: "2"
+      XBOXRECOMP_DIR: ${{ github.workspace }}/xboxrecomp
+
+    steps:
+      - name: Checkout Takedawn
+        uses: actions/checkout@v4
+
+      - name: Check private XBE token
+        env:
+          XBE_REPO_TOKEN: ${{ secrets.XBE_REPO_TOKEN }}
+        run: |
+          if [ -z "$XBE_REPO_TOKEN" ]; then
+            echo "::error::Missing XBE_REPO_TOKEN. Follow docs/android-ci.md to connect the private XBE repository."
+            exit 1
+          fi
+
+      - name: Checkout private XBE
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.xbe_repository }}
+          ref: ${{ inputs.xbe_ref }}
+          token: ${{ secrets.XBE_REPO_TOKEN }}
+          path: xbe-private
+          persist-credentials: false
+
+      - name: Verify and stage NTSC-U executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          XBE="xbe-private/default.xbe"
+          test -s "$XBE" || { echo "::error::Private repo must contain default.xbe at its root."; exit 1; }
+          size="$(wc -c < "$XBE" | tr -d ' ')"
+          hash="$(sha256sum "$XBE" | awk '{print $1}')"
+          expected_size=4308992
+          expected_hash=9f497acd82adb8edfb72cc31aeeb35010b45d32b13a3f1fc6540717ff24d13f9
+          [ "$size" = "$expected_size" ] || { echo "::error::Wrong XBE size: $size (expected $expected_size)."; exit 1; }
+          [ "$hash" = "$expected_hash" ] || { echo "::error::Wrong XBE SHA-256: $hash (expected NTSC-U retail)."; exit 1; }
+          mkdir -p "Burnout 3 Takedown"
+          install -m 600 "$XBE" "Burnout 3 Takedown/default.xbe"
+          echo "Verified NTSC-U retail default.xbe ($size bytes, SHA-256 $hash)."
+
+      - name: Checkout matching xboxrecomp toolkit
+        uses: actions/checkout@v4
+        with:
+          repository: xenophobentx/xboxrecomp
+          ref: takedawn
+          path: xboxrecomp
+          persist-credentials: false
+
+      - name: Install host build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bison flex pkg-config cmake ninja-build \
+            curl git unzip zip xz-utils python3-venv
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK platform, build tools and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +o pipefail
+          yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
+          sdkmanager \
+            "platforms;android-37" \
+            "build-tools;37.0.0" \
+            "ndk;30.0.16248370"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+          echo "ANDROID_API=33" >> "$GITHUB_ENV"
+          echo "BO3_ANDROID_TURNIP=0" >> "$GITHUB_ENV"
+          test -f "$ANDROID_HOME/ndk/30.0.16248370/build/cmake/android.toolchain.cmake"
+
+      - name: Cache Android dependency downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/bo3-android-deps/dl
+          key: ${{ runner.os }}-bo3-android-downloads-v1-${{ hashFiles('tools/android/fetch-deps.sh', 'tools/release/pins.env', 'tools/android/patches/*.patch') }}
+
+      - name: Install Python recompiler dependency
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --disable-pip-version-check capstone
+
+      - name: Regenerate NTSC-U C from the verified XBE
+        env:
+          XBOXRECOMP_DIR: ${{ github.workspace }}/xboxrecomp
+        run: ./regen.sh --disasm
+
+      - name: Build Android dependencies and APK
+        env:
+          XBOXRECOMP_DIR: ${{ github.workspace }}/xboxrecomp
+          ANDROID_API: "33"
+          BO3_ANDROID_TURNIP: "0"
+          BO3_ANDROID_DEPS: ${{ runner.temp }}/bo3-android-deps
+          JOBS: "2"
+        run: |
+          set -euo pipefail
+          tools/android/fetch-deps.sh
+          tools/android/build-apk.sh
+
+      - name: Verify APK and write checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="out/takedawn-android-arm64.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK" | grep -F "package: name='io.github.xenophobentx.takedawn'"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$APK"
+          sha256sum "$APK" > "$APK.sha256"
+          ls -lh "$APK" "$APK.sha256"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: takedawn-android-arm64
+          path: |
+            out/takedawn-android-arm64.apk
+            out/takedawn-android-arm64.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Remove private game executable from workspace
+        if: always()
+        run: |
+          rm -rf xbe-private "Burnout 3 Takedown"
