@@ -76,7 +76,7 @@ def main() -> None:
     rr.layerCount = 1;
 #if defined(__ANDROID__)
     if (C->props.vendorID == 0x13B5u) {
-        fbv_clear_arm_swapchain(cb, idx, &black);
+        fbv_prepare_arm_swapchain(cb, idx);
     } else
 #endif
     {
