@@ -30,18 +30,7 @@ def main() -> None:
     anchor = "int fbv_present(SDL_Window *win, int k, uint32_t fw, uint32_t fh, int filter,\n"
     source = replace_once(source, anchor, HELPER + anchor, "fbv_present")
 
-    old_block = """    memset(&black, 0, sizeof black);
-    black.float32[3] = 1.0f;
-    memset(&rr, 0, sizeof rr);
-    rr.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    rr.levelCount = 1;
-    rr.layerCount = 1;
-#if defined(__ANDROID__)
-    if (C->props.vendorID == 0x13B5u) {
-        fbv_prepare_arm_swapchain(cb, idx);
-    } else
-#endif
-    {
+    old_block = """    {
         /* From the acquire: chained to the semaphore wait (transfer stage),
          * the old contents discarded. */
         VkImageMemoryBarrier2 b;
@@ -64,9 +53,14 @@ def main() -> None:
         di.imageMemoryBarrierCount = 1;
         di.pImageMemoryBarriers = &b;
         vkCmdPipelineBarrier2(cb, &di);
-        vkCmdClearColorImage(cb, s_sc_img[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                             &black, 1, &rr);
     }
+    memset(&black, 0, sizeof black);
+    black.float32[3] = 1.0f;
+    memset(&rr, 0, sizeof rr);
+    rr.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    rr.levelCount = 1;
+    rr.layerCount = 1;
+    vkCmdClearColorImage(cb, s_sc_img[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &rr);
 """
     new_block = """    memset(&black, 0, sizeof black);
     black.float32[3] = 1.0f;
