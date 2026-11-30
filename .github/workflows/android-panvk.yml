@@ -82,6 +82,9 @@ jobs:
           path: xboxrecomp
           persist-credentials: false
 
+      - name: Patch Android Mali swapchain clear
+        run: python3 tools/android/patch-mali-present.py "$XBOXRECOMP_DIR"
+
       - name: Install host build tools
         run: |
           sudo apt-get update
