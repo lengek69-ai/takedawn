@@ -136,19 +136,32 @@ def main() -> None:
                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b,
                            lin ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);"""
     blit_replacement = """            if (C->props.vendorID == 0x13B5u) {
-                static int trace_before;
-                if (trace_before++ < 4)
-                    fprintf(stderr, LOGP "Mali trace: vkCmdBlitImage begin (flip %u)\\n", flip);
+                static unsigned trace_count;
+                if (trace_count < 16) {
+                    unsigned n = trace_count++;
+                    VkFormat sfmt = bsrc == s_slot[k].img ? s_slot[k].format : VK_FORMAT_UNDEFINED;
+                    fprintf(stderr, LOGP "Mali blit #%u begin: flip=%u slot=%d flight=%d image=%u/%u src=0x%llx srcFmt=%#x srcLayout=%d srcRect=(%d,%d)-(%d,%d) dst=0x%llx dstFmt=%#x dstRect=(%d,%d)-(%d,%d) filter=%s\\n",
+                            n, flip, k, s_fi, idx, s_sc_n,
+                            (unsigned long long)(uintptr_t)bsrc, (unsigned)sfmt, (int)bsrc_layout,
+                            sr.x, sr.y, sr.x + sr.w, sr.y + sr.h,
+                            (unsigned long long)(uintptr_t)dimg, (unsigned)s_sc_fmt,
+                            r2.x, r2.y, r2.x + r2.w, r2.y + r2.h,
+                            lin ? "linear" : "nearest");
+                    fflush(stderr);
+                }
             }
             vkCmdBlitImage(cb, bsrc, bsrc_layout, dimg,
                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b,
                            lin ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
             if (C->props.vendorID == 0x13B5u) {
-                static int trace_after;
-                if (trace_after++ < 4)
-                    fprintf(stderr, LOGP "Mali trace: vkCmdBlitImage end (flip %u)\\n", flip);
+                static unsigned trace_count;
+                if (trace_count < 16) {
+                    unsigned n = trace_count++;
+                    fprintf(stderr, LOGP "Mali blit #%u end: flip=%u image=%u\\n",
+                            n, flip, idx);
+                    fflush(stderr);
+                }
             }"""
-    source = replace_once(source, blit_anchor, blit_replacement, "blit trace")
 
     path.write_text(source, encoding="utf-8")
     print("Applied ARM/Mali Android swapchain-clear workaround to", path)
