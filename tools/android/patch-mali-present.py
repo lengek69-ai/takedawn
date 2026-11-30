@@ -101,7 +101,28 @@ def main() -> None:
 """
     source = replace_once(source, old_block, new_block, "swapchain clear block")
 
-    wait_anchor = "    if (!C || gpu_gone())\n        return 0;\n"
+    wait_anchor = """int fbv_present(SDL_Window *win, int k, uint32_t fw, uint32_t fh, int filter,
+                const char *shot_path, uint32_t flip)
+{
+    VkCommandBuffer cb;
+    VkCommandBufferBeginInfo bi;
+    VkClearColorValue black;
+    VkImageSubresourceRange rr;
+    VkSubmitInfo si;
+    VkPresentInfoKHR pi;
+    VkPipelineStageFlags ws = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    uint32_t idx = 0;
+    int dw = 0, dh = 0, shot;
+    VkResult r, pr;
+    int hdr;
+    VkImage dimg;            /* where the frame is scaled to: the swapchain image, or s_hcomp */
+    int new_frame;           /* a new game frame, not a redraw (frame pacing) */
+    uint64_t t_call0;        /* the call's start, for the counters line */
+    int fmt_odd;             /* the slot is not in the swapchain's format (an HDR switch) */
+
+    if (!C || gpu_gone())
+        return 0;
+"""
     wait_replacement = wait_anchor + """#if defined(__ANDROID__)
     /* The Mali clear uses color output, so acquire must gate that stage too. */
     if (C->props.vendorID == 0x13B5u)
