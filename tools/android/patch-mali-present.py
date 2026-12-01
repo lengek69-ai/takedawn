@@ -102,36 +102,6 @@ def main() -> None:
 """
     source = replace_once(source, old_block, new_block, "swapchain clear block")
 
-    wait_anchor = """int fbv_present(SDL_Window *win, int k, uint32_t fw, uint32_t fh, int filter,
-                const char *shot_path, uint32_t flip)
-{
-    VkCommandBuffer cb;
-    VkCommandBufferBeginInfo bi;
-    VkClearColorValue black;
-    VkImageSubresourceRange rr;
-    VkSubmitInfo si;
-    VkPresentInfoKHR pi;
-    VkPipelineStageFlags ws = VK_PIPELINE_STAGE_TRANSFER_BIT;
-    uint32_t idx = 0;
-    int dw = 0, dh = 0, shot;
-    VkResult r, pr;
-    int hdr;
-    VkImage dimg;            /* where the frame is scaled to: the swapchain image, or s_hcomp */
-    int new_frame;           /* a new game frame, not a redraw (frame pacing) */
-    uint64_t t_call0;        /* the call's start, for the counters line */
-    int fmt_odd;             /* the slot is not in the swapchain's format (an HDR switch) */
-
-    if (!C || gpu_gone())
-        return 0;
-"""
-    wait_replacement = wait_anchor + """#if defined(__ANDROID__)
-    /* The Mali clear uses color output, so acquire must gate that stage too. */
-    if (C->props.vendorID == 0x13B5u)
-        ws = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-#endif
-"""
-    source = replace_once(source, wait_anchor, wait_replacement, "present entry")
-
     blit_anchor = """            vkCmdBlitImage(cb, bsrc, bsrc_layout, dimg,
                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b,
                            lin ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);"""
@@ -162,6 +132,28 @@ def main() -> None:
                     fflush(stderr);
                 }
             }"""
+
+    submit_anchor = """    nvk_queue_lock();
+    r = vkQueueSubmit(C->queue, 1, &si, s_fence[s_fi]);"""
+    submit_replacement = """#if defined(__ANDROID__)
+    if (C->props.vendorID == 0x13B5u) {
+        static unsigned submit_trace;
+        if (submit_trace < 16) {
+            unsigned n = submit_trace++;
+            fprintf(stderr, LOGP "Mali submit #%u: flip=%u slot=%d flight=%d image=%u/%u "
+                    "slotImg=0x%llx slotLayout=%d slotSize=%ux%u srcExtent=%ux%u "
+                    "swapImg=0x%llx waitStage=%#x commandBuffer=%p\\n",
+                    n, flip, k, s_fi, idx, s_sc_n,
+                    (unsigned long long)(uintptr_t)s_slot[k].img, (int)s_slot[k].layout,
+                    s_slot[k].w, s_slot[k].h, fw, fh,
+                    (unsigned long long)(uintptr_t)s_sc_img[idx], (unsigned)ws, (void *)cb);
+            fflush(stderr);
+        }
+    }
+#endif
+    nvk_queue_lock();
+    r = vkQueueSubmit(C->queue, 1, &si, s_fence[s_fi]);"""
+    source = replace_once(source, submit_anchor, submit_replacement, "submit trace")
 
     path.write_text(source, encoding="utf-8")
     print("Applied ARM/Mali Android swapchain-clear workaround to", path)
